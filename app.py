@@ -1,14 +1,32 @@
 import streamlit as st
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.font_manager as fm
+import os
+import urllib.request
 
 # =========================================================================
-# 1. 웹 페이지 기본 설정
+# 1. 웹 페이지 기본 설정 및 한글 폰트 해결
 # =========================================================================
 st.set_page_config(page_title="SEM 몬테카를로 시뮬레이터", layout="wide")
 
-# 한글 폰트 설정 (로컬 PC의 맑은 고딕 우선 적용)
-plt.rcParams['font.family'] = ['Malgun Gothic', 'sans-serif']
+# 배포 환경(Linux 등)에서도 한글이 깨지지 않도록 나눔고딕 폰트 자동 다운로드 설정
+@st.cache_resource
+def load_korean_font():
+    font_url = "https://github.com/google/fonts/raw/main/ofl/nanumgothic/NanumGothic-Regular.ttf"
+    font_path = "NanumGothic.ttf"
+    if not os.path.exists(font_path):
+        try:
+            urllib.request.urlretrieve(font_url, font_path)
+        except Exception:
+            pass
+    if os.path.exists(font_path):
+        fm.fontManager.addfont(font_path)
+        return "NanumGothic"
+    return "sans-serif"
+
+font_name = load_korean_font()
+plt.rcParams['font.family'] = font_name
 plt.rcParams['axes.unicode_minus'] = False
 
 # =========================================================================
@@ -30,11 +48,11 @@ max_steps = 150
 # =========================================================================
 # 3. 물리 엔진 (2D 계산)
 # =========================================================================
-@st.cache_data # Streamlit 속도 최적화를 위한 캐싱 (동일한 조건일 때 계산 생략)
+@st.cache_data 
 def calculate_trajectories_2d(Z, A, rho, E0):
     tracks = []
     bse_count = 0
-    np.random.seed(42) # 동일한 결과를 위해 시드 고정
+    np.random.seed(42) 
     
     for _ in range(num_electrons):
         x, z = [0.0], [0.0]
@@ -74,8 +92,10 @@ def calculate_trajectories_2d(Z, A, rho, E0):
             x.append(curr_x)
             z.append(curr_z)
             
+            # [버그 수정] 전자가 표면 밖으로 탈출(BSE)하면 카운트 후 즉시 루프를 종료(break)해야 합니다.
             if curr_z <= 0.0 and step > 0:
                 bse_count += 1
+                break
                
         tracks.append((x, z))
     return tracks, (bse_count / num_electrons) * 100.0
@@ -111,18 +131,16 @@ def create_plot(mat_name, E0, title_prefix):
     return fig
 
 # =========================================================================
-# 5. Streamlit 웹 UI 구성 (세션 상태 적용 및 수정)
+# 5. Streamlit 웹 UI 구성
 # =========================================================================
 st.title("🔬 SEM 몬테카를로 2D 시뮬레이터")
 st.markdown("전자 빔의 가속 전압과 재료를 변경한 후 **[Start]** 버튼을 눌러 산란 궤적을 확인하세요.")
 
-# 💡 [핵심 추가] 그래프 결과를 브라우저 메모리에 유지하기 위한 초기화 설정
 if "fig_A" not in st.session_state:
     st.session_state.fig_A = None
 if "fig_B" not in st.session_state:
     st.session_state.fig_B = None
 
-# 화면을 좌우 두 개의 컬럼으로 나눔
 col1, col2 = st.columns(2)
 
 with col1:
@@ -132,10 +150,8 @@ with col1:
     
     if st.button("🚀 Start A", use_container_width=True):
         with st.spinner('계산 중...'):
-            # 생성된 그래프를 세션 상태에 저장합니다.
             st.session_state.fig_A = create_plot(mat_A, E0_A, "시뮬레이터 A")
             
-    # 💡 버튼 클릭과 관계없이, 메모리에 그래프가 존재한다면 계속 화면에 그려줍니다.
     if st.session_state.fig_A is not None:
         st.pyplot(st.session_state.fig_A)
     else:
@@ -148,10 +164,8 @@ with col2:
     
     if st.button("🚀 Start B", use_container_width=True):
         with st.spinner('계산 중...'):
-            # 생성된 그래프를 세션 상태에 저장합니다.
             st.session_state.fig_B = create_plot(mat_B, E0_B, "시뮬레이터 B")
             
-    # 💡 마찬가지로 메모리에 그래프가 존재한다면 계속 화면에 유지합니다.
     if st.session_state.fig_B is not None:
         st.pyplot(st.session_state.fig_B)
     else:    
